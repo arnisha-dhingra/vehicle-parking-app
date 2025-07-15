@@ -1,5 +1,4 @@
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
 
 db = SQLAlchemy()
 
@@ -12,7 +11,6 @@ class User(db.Model):
     full_name = db.Column(db.String(100), nullable=False)
     password = db.Column(db.String(200), nullable=False)
     role = db.Column(db.String(10), nullable=False, default='user')  # 'user' or 'admin'
-
     reservations = db.relationship('Reservation', backref='user', lazy=True)
     #Each user can have multiple reservations, and from each reservation, I can easily access its user. Also, don’t load reservations unless someone asks for them
 # ----------------------
@@ -48,3 +46,11 @@ class Reservation(db.Model):
     start_time = db.Column(db.DateTime, nullable=False)
     end_time = db.Column(db.DateTime, nullable=False)
     parking_cost = db.Column(db.Float, nullable=False)
+
+# ----------------------
+# Admin
+# ----------------------
+class Admin(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password = db.Column(db.String(128), nullable=False)
