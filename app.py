@@ -110,6 +110,31 @@ def admin_dashboard():
 
     return render_template('admin_dashboard.html', parking_lots=lots_with_availability, users=users_with_spot)
 
+# New route: User reservation history
+@app.route('/user/reservation_history')
+def user_reservation_history():
+    if 'user_logged_in' not in session:
+        return redirect(url_for('login'))
+    user_id = session['user_id']
+    reservations = Reservation.query.filter_by(user_id=user_id).order_by(Reservation.start_time.desc()).all()
+    # Calculate duration in minutes for each reservation
+    for res in reservations:
+        duration = (res.end_time - res.start_time).total_seconds() / 60
+        res.duration = round(duration, 2)
+    return render_template('user_reservation_history.html', reservations=reservations)
+
+# New route: Admin parking records
+@app.route('/admin/parking_records')
+def admin_parking_records():
+    if 'admin_logged_in' not in session:
+        return redirect(url_for('admin_login'))
+    records = Reservation.query.order_by(Reservation.start_time.desc()).all()
+    # Calculate duration in minutes for each record
+    for rec in records:
+        duration = (rec.end_time - rec.start_time).total_seconds() / 60
+        rec.duration = round(duration, 2)
+    return render_template('admin_parking_records.html', records=records)
+
 # Route to create a new parking lot
 @app.route('/admin/parking_lot/create', methods=['GET', 'POST'])
 def create_parking_lot():
