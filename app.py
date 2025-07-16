@@ -79,8 +79,27 @@ def admin_dashboard():
     if 'admin_logged_in' not in session:
         return redirect(url_for('admin_login'))
 
-    # Query all parking lots
-    parking_lots = ParkingLot.query.all()
+    search_query = request.args.get('search', '').strip()
+
+    # Query parking lots with optional search filter
+    if search_query:
+        # Filter parking lots by prime_location_name matching search
+        parking_lots = ParkingLot.query.filter(ParkingLot.prime_location_name.ilike(f'%{search_query}%')).all()
+
+        # Also find lots that have spots matching spot_number or status matching search
+        spots_matching = ParkingSpot.query.filter(
+            (ParkingSpot.spot_number.ilike(f'%{search_query}%')) |
+            (ParkingSpot.status.ilike(f'%{search_query}%'))
+        ).all()
+        lot_ids_from_spots = set(spot.lot_id for spot in spots_matching)
+
+        # Add lots from spots to parking_lots if not already included
+        for lot_id in lot_ids_from_spots:
+            lot = ParkingLot.query.get(lot_id)
+            if lot and lot not in parking_lots:
+                parking_lots.append(lot)
+    else:
+        parking_lots = ParkingLot.query.all()
 
     # Calculate available spots for each lot
     lots_with_availability = []
@@ -91,8 +110,15 @@ def admin_dashboard():
         lot.available_spots = available_spots
         lots_with_availability.append(lot)
 
-    # Query all users and their current spot (if any)
-    users = User.query.all()
+    # Query users with optional search filter
+    if search_query:
+        users = User.query.filter(
+            (User.full_name.ilike(f'%{search_query}%')) |
+            (User.username.ilike(f'%{search_query}%'))
+        ).all()
+    else:
+        users = User.query.all()
+
     users_with_spot = []
     for user in users:
         # Find current active reservation (end_time in future)
@@ -108,7 +134,7 @@ def admin_dashboard():
         user.current_spot = current_spot
         users_with_spot.append(user)
 
-    return render_template('admin_dashboard.html', parking_lots=lots_with_availability, users=users_with_spot)
+    return render_template('admin_dashboard.html', parking_lots=lots_with_availability, users=users_with_spot, search_query=search_query)
 
 # New route: User reservation history
 @app.route('/user/reservation_history')

@@ -11,6 +11,13 @@
     <h1>Admin Dashboard</h1>
     <a href="{{ url_for('logout') }}" class="btn btn-danger mb-3">Logout</a>
 
+    <form method="get" action="{{ url_for('admin_dashboard') }}" class="mb-3">
+        <div class="input-group">
+            <input type="text" name="search" class="form-control" placeholder="Search users, spots, locations..." value="{{ search_query }}">
+            <button class="btn btn-outline-secondary" type="submit">Search</button>
+        </div>
+    </form>
+
     <h2>Parking Lots</h2>
     <a href="{{ url_for('create_parking_lot') }}" class="btn btn-primary mb-3">Create New Parking Lot</a>
     {% if parking_lots %}
