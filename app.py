@@ -2,6 +2,7 @@ from flask import Flask, render_template, request, redirect, url_for, session, f
 from flask_sqlalchemy import SQLAlchemy
 from models.models import db, User, Admin, ParkingLot, ParkingSpot, Reservation  # Ensure Admin is imported
 from werkzeug.security import generate_password_hash, check_password_hash
+import os
 
 app = Flask(__name__) 
 app.secret_key = 'your_strong_secret_key'  # Use a strong secret key
@@ -9,11 +10,20 @@ app.secret_key = 'your_strong_secret_key'  # Use a strong secret key
 # Configure the SQLite database
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///parking_app.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-db = SQLAlchemy(app)
+db.init_app(app)
 
 # Create the database and tables
 with app.app_context():
     db.create_all()
+    # Check if admin user exists, if not create one
+    admin_username = 'admin'
+    admin_password = 'admin123'  # Default password, can be changed later
+    existing_admin = Admin.query.filter_by(username=admin_username).first()
+    if not existing_admin:
+        hashed_password = generate_password_hash(admin_password, method='pbkdf2:sha256')
+        new_admin = Admin(username=admin_username, password=hashed_password)
+        db.session.add(new_admin)
+        db.session.commit()
 
 @app.route('/')
 def home():
@@ -40,7 +50,7 @@ def register():
         username = request.form['username']
         password = request.form['password']
         full_name = request.form['full_name']
-        hashed_password = generate_password_hash(password, method='sha256')
+        hashed_password = generate_password_hash(password, method='pbkdf2:sha256')
         new_user = User(username=username, password=hashed_password, full_name=full_name)
         db.session.add(new_user)
         db.session.commit()
@@ -66,16 +76,249 @@ def login():
 # Admin dashboard route
 @app.route('/admin/dashboard')
 def admin_dashboard():
-    if 'admin_logged_in' in session:
-        return "Welcome to the Admin Dashboard!"
-    return redirect(url_for('admin_login'))
+    if 'admin_logged_in' not in session:
+        return redirect(url_for('admin_login'))
+
+    # Query all parking lots
+    parking_lots = ParkingLot.query.all()
+
+    # Calculate available spots for each lot
+    lots_with_availability = []
+    for lot in parking_lots:
+        total_spots = lot.maximum_number_of_spots
+        occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status='occupied').count()
+        available_spots = total_spots - occupied_spots
+        lot.available_spots = available_spots
+        lots_with_availability.append(lot)
+
+    # Query all users and their current spot (if any)
+    users = User.query.all()
+    users_with_spot = []
+    for user in users:
+        # Find current active reservation (end_time in future)
+        current_reservation = Reservation.query.filter(
+            Reservation.user_id == user.id,
+            Reservation.end_time > db.func.now()
+        ).first()
+        current_spot = None
+        if current_reservation:
+            spot = ParkingSpot.query.get(current_reservation.spot_id)
+            if spot:
+                current_spot = f"{spot.spot_number} (Lot: {spot.lot.prime_location_name})"
+        user.current_spot = current_spot
+        users_with_spot.append(user)
+
+    return render_template('admin_dashboard.html', parking_lots=lots_with_availability, users=users_with_spot)
+
+# Route to create a new parking lot
+@app.route('/admin/parking_lot/create', methods=['GET', 'POST'])
+def create_parking_lot():
+    if 'admin_logged_in' not in session:
+        return redirect(url_for('admin_login'))
+
+    if request.method == 'POST':
+        prime_location_name = request.form['prime_location_name']
+        price = float(request.form['price'])
+        address = request.form['address']
+        pin_code = request.form['pin_code']
+        maximum_number_of_spots = int(request.form['maximum_number_of_spots'])
+
+        # Create new parking lot
+        new_lot = ParkingLot(
+            prime_location_name=prime_location_name,
+            price=price,
+            address=address,
+            pin_code=pin_code,
+            maximum_number_of_spots=maximum_number_of_spots
+        )
+        db.session.add(new_lot)
+        db.session.commit()
+
+        # Auto-create parking spots for the lot
+        for i in range(1, maximum_number_of_spots + 1):
+            spot_number = f"S{i}"
+            new_spot = ParkingSpot(
+                lot_id=new_lot.id,
+                spot_number=spot_number,
+                status='available'
+            )
+            db.session.add(new_spot)
+        db.session.commit()
+
+        flash('Parking lot created successfully.')
+        return redirect(url_for('admin_dashboard'))
+
+    return render_template('parking_lot_form.html', lot=None)
+
+# Route to edit a parking lot
+@app.route('/admin/parking_lot/edit/<int:lot_id>', methods=['GET', 'POST'])
+def edit_parking_lot(lot_id):
+    if 'admin_logged_in' not in session:
+        return redirect(url_for('admin_login'))
+
+    lot = ParkingLot.query.get_or_404(lot_id)
+
+    if request.method == 'POST':
+        lot.prime_location_name = request.form['prime_location_name']
+        lot.price = float(request.form['price'])
+        lot.address = request.form['address']
+        lot.pin_code = request.form['pin_code']
+        new_max_spots = int(request.form['maximum_number_of_spots'])
+
+        # Adjust parking spots if max spots changed
+        current_spots_count = ParkingSpot.query.filter_by(lot_id=lot.id).count()
+        if new_max_spots > current_spots_count:
+            # Add new spots
+            for i in range(current_spots_count + 1, new_max_spots + 1):
+                spot_number = f"S{i}"
+                new_spot = ParkingSpot(
+                    lot_id=lot.id,
+                    spot_number=spot_number,
+                    status='available'
+                )
+                db.session.add(new_spot)
+        elif new_max_spots < current_spots_count:
+            # Remove spots only if they are available
+            spots_to_remove = ParkingSpot.query.filter_by(lot_id=lot.id).order_by(ParkingSpot.id.desc()).limit(current_spots_count - new_max_spots).all()
+            for spot in spots_to_remove:
+                if spot.status != 'available':
+                    flash('Cannot reduce spots because some spots are occupied or reserved.')
+                    return redirect(url_for('edit_parking_lot', lot_id=lot.id))
+                db.session.delete(spot)
+
+        lot.maximum_number_of_spots = new_max_spots
+        db.session.commit()
+        flash('Parking lot updated successfully.')
+        return redirect(url_for('admin_dashboard'))
+
+    return render_template('parking_lot_form.html', lot=lot)
+
+# Route to delete a parking lot
+@app.route('/admin/parking_lot/delete/<int:lot_id>')
+def delete_parking_lot(lot_id):
+    if 'admin_logged_in' not in session:
+        return redirect(url_for('admin_login'))
+
+    lot = ParkingLot.query.get_or_404(lot_id)
+
+    # Check if all spots are available before deleting
+    occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id).filter(ParkingSpot.status != 'available').count()
+    if occupied_spots > 0:
+        flash('Cannot delete parking lot because some spots are occupied or reserved.')
+        return redirect(url_for('admin_dashboard'))
+
+    # Delete all spots
+    spots = ParkingSpot.query.filter_by(lot_id=lot.id).all()
+    for spot in spots:
+        db.session.delete(spot)
+
+    # Delete the lot
+    db.session.delete(lot)
+    db.session.commit()
+    flash('Parking lot deleted successfully.')
+    return redirect(url_for('admin_dashboard'))
+
 
 # User dashboard route
+from datetime import datetime, timedelta
+
 @app.route('/user/dashboard')
 def user_dashboard():
-    if 'user_logged_in' in session:
-        return "Welcome to the User Dashboard!"
-    return redirect(url_for('login'))
+    if 'user_logged_in' not in session:
+        return redirect(url_for('login'))
+
+    user_id = session['user_id']
+    # Find current active reservation (end_time in future)
+    current_reservation = Reservation.query.filter(
+        Reservation.user_id == user_id,
+        Reservation.end_time > datetime.now()
+    ).first()
+
+    if current_reservation:
+        return render_template('user_dashboard.html', current_reservation=current_reservation, available_lots=[])
+    else:
+        # Show available parking lots with at least one available spot
+        parking_lots = ParkingLot.query.all()
+        available_lots = []
+        for lot in parking_lots:
+            total_spots = lot.maximum_number_of_spots
+            occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status='occupied').count()
+            available_spots = total_spots - occupied_spots
+            if available_spots > 0:
+                available_lots.append(lot)
+        return render_template('user_dashboard.html', current_reservation=None, available_lots=available_lots)
+
+
+# Route to reserve a parking spot
+@app.route('/user/reserve_spot', methods=['POST'])
+def reserve_spot():
+    if 'user_logged_in' not in session:
+        return redirect(url_for('login'))
+
+    user_id = session['user_id']
+    lot_id = int(request.form['parking_lot_id'])
+
+    # Check if user already has an active reservation
+    active_reservation = Reservation.query.filter(
+        Reservation.user_id == user_id,
+        Reservation.end_time > datetime.now()
+    ).first()
+    if active_reservation:
+        flash('You already have an active reservation.')
+        return redirect(url_for('user_dashboard'))
+
+    # Find first available spot in the selected lot
+    available_spot = ParkingSpot.query.filter_by(lot_id=lot_id, status='available').first()
+    if not available_spot:
+        flash('No available spots in the selected parking lot.')
+        return redirect(url_for('user_dashboard'))
+
+    # Reserve the spot
+    available_spot.status = 'occupied'
+    start_time = datetime.now()
+    # For simplicity, set end_time to 1 hour later; can be adjusted
+    end_time = start_time + timedelta(hours=1)
+    parking_cost = (end_time - start_time).total_seconds() / 3600 * ParkingLot.query.get(lot_id).price
+
+    new_reservation = Reservation(
+        user_id=user_id,
+        spot_id=available_spot.id,
+        start_time=start_time,
+        end_time=end_time,
+        parking_cost=parking_cost
+    )
+    db.session.add(new_reservation)
+    db.session.commit()
+
+    flash(f'Spot {available_spot.spot_number} reserved successfully.')
+    return redirect(url_for('user_dashboard'))
+
+# Route to release a parking spot
+@app.route('/user/release_spot', methods=['POST'])
+def release_spot():
+    if 'user_logged_in' not in session:
+        return redirect(url_for('login'))
+
+    user_id = session['user_id']
+    current_reservation = Reservation.query.filter(
+        Reservation.user_id == user_id,
+        Reservation.end_time > datetime.now()
+    ).first()
+
+    if not current_reservation:
+        flash('No active reservation found.')
+        return redirect(url_for('user_dashboard'))
+
+    # Update reservation end_time to now
+    current_reservation.end_time = datetime.now()
+
+    # Update spot status to available
+    spot = ParkingSpot.query.get(current_reservation.spot_id)
+    spot.status = 'available'
+
+    db.session.commit()
+    flash('Parking spot released successfully.')
+    return redirect(url_for('user_dashboard'))
 
 # Logout route
 @app.route('/logout')
@@ -86,4 +329,4 @@ def logout():
 
 if __name__ == '__main__':
     app.run(debug=True)
-    print("Database and tables created successfully.")
+    

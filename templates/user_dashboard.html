@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>User Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+<div class="container mt-5">
+    <h1>User Dashboard</h1>
+    <a href="{{ url_for('logout') }}" class="btn btn-danger mb-3">Logout</a>
+
+    {% if current_reservation %}
+    <h3>Your Current Reservation</h3>
+    <p>Parking Lot: {{ current_reservation.spot.lot.prime_location_name }}</p>
+    <p>Spot Number: {{ current_reservation.spot.spot_number }}</p>
+    <p>Start Time: {{ current_reservation.start_time }}</p>
+    <p>End Time: {{ current_reservation.end_time }}</p>
+    <form method="POST" action="{{ url_for('release_spot') }}">
+        <button type="submit" class="btn btn-warning">Release Spot</button>
+    </form>
+    {% else %}
+    <h3>Reserve a Parking Spot</h3>
+    <form method="POST" action="{{ url_for('reserve_spot') }}">
+        <div class="mb-3">
+            <label for="parking_lot" class="form-label">Select Parking Lot</label>
+            <select class="form-select" id="parking_lot" name="parking_lot_id" required>
+                <option value="" selected disabled>Choose a parking lot</option>
+                {% for lot in available_lots %}
+                <option value="{{ lot.id }}">{{ lot.prime_location_name }} - Price: {{ lot.price }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Reserve Spot</button>
+    </form>
+    {% endif %}
+
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}
+        <div class="alert alert-info mt-3">
+          {% for message in messages %}
+            <div>{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+</div>
+</body>
+</html>

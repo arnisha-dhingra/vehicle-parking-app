@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Admin Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+<div class="container mt-5">
+    <h1>Admin Dashboard</h1>
+    <a href="{{ url_for('logout') }}" class="btn btn-danger mb-3">Logout</a>
+
+    <h2>Parking Lots</h2>
+    <a href="{{ url_for('create_parking_lot') }}" class="btn btn-primary mb-3">Create New Parking Lot</a>
+    {% if parking_lots %}
+    <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Location Name</th>
+                <th>Price</th>
+                <th>Address</th>
+                <th>Pin Code</th>
+                <th>Max Spots</th>
+                <th>Available Spots</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for lot in parking_lots %}
+            <tr>
+                <td>{{ lot.prime_location_name }}</td>
+                <td>{{ lot.price }}</td>
+                <td>{{ lot.address }}</td>
+                <td>{{ lot.pin_code }}</td>
+                <td>{{ lot.maximum_number_of_spots }}</td>
+                <td>{{ lot.available_spots }}</td>
+                <td>
+                    <a href="{{ url_for('edit_parking_lot', lot_id=lot.id) }}" class="btn btn-warning btn-sm">Edit</a>
+                    <a href="{{ url_for('delete_parking_lot', lot_id=lot.id) }}" class="btn btn-danger btn-sm" onclick="return confirm('Are you sure you want to delete this parking lot?')">Delete</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No parking lots found.</p>
+    {% endif %}
+
+    <h2>Registered Users</h2>
+    {% if users %}
+    <table class="table table-bordered">
+        <thead>
+            <tr>
+                <th>Full Name</th>
+                <th>Username (Email)</th>
+                <th>Current Spot</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for user in users %}
+            <tr>
+                <td>{{ user.full_name }}</td>
+                <td>{{ user.username }}</td>
+                <td>{{ user.current_spot or 'None' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No registered users found.</p>
+    {% endif %}
+</div>
+</body>
+</html>
