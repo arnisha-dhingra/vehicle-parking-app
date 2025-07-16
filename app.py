@@ -126,6 +126,21 @@ def user_reservation_history():
     total_cost = round(total_cost, 2)
     return render_template('user_reservation_history.html', reservations=reservations, total_cost=total_cost)
 
+# New route: Admin view user reservation history
+@app.route('/admin/user/<int:user_id>/reservation_history')
+def admin_user_reservation_history(user_id):
+    if 'admin_logged_in' not in session:
+        return redirect(url_for('admin_login'))
+    reservations = Reservation.query.filter_by(user_id=user_id).order_by(Reservation.start_time.desc()).all()
+    # Calculate duration in minutes for each reservation
+    total_cost = 0
+    for res in reservations:
+        duration = (res.end_time - res.start_time).total_seconds() / 60
+        res.duration = round(duration, 2)
+        total_cost += res.parking_cost if res.parking_cost else 0
+    total_cost = round(total_cost, 2)
+    return render_template('user_reservation_history.html', reservations=reservations, total_cost=total_cost)
+
 # New route: Admin parking records
 @app.route('/admin/parking_records')
 def admin_parking_records():
@@ -229,15 +244,30 @@ def delete_parking_lot(lot_id):
 
     lot = ParkingLot.query.get_or_404(lot_id)
 
-    # Check if all spots are available before deleting
+    # Check for active reservations in any spot within this lot
+    from datetime import datetime
+    now = datetime.now()
+    active_reservations_exist = Reservation.query.join(ParkingSpot).filter(
+        ParkingSpot.lot_id == lot.id,
+        Reservation.end_time > now
+    ).first()
+    if active_reservations_exist:
+        flash('Cannot delete parking lot because it has active reservations.')
+        return redirect(url_for('admin_dashboard'))
+
+    # Check if all spots are available (not occupied or reserved)
     occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id).filter(ParkingSpot.status != 'available').count()
     if occupied_spots > 0:
         flash('Cannot delete parking lot because some spots are occupied or reserved.')
         return redirect(url_for('admin_dashboard'))
 
-    # Delete all spots
+    # Delete all spots and their reservations
     spots = ParkingSpot.query.filter_by(lot_id=lot.id).all()
     for spot in spots:
+        # Delete all reservations for this spot
+        reservations = Reservation.query.filter_by(spot_id=spot.id).all()
+        for res in reservations:
+            db.session.delete(res)
         db.session.delete(spot)
 
     # Delete the lot
@@ -245,7 +275,6 @@ def delete_parking_lot(lot_id):
     db.session.commit()
     flash('Parking lot deleted successfully.')
     return redirect(url_for('admin_dashboard'))
-
 
 # User dashboard route
 from datetime import datetime, timedelta

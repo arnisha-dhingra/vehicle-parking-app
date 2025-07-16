@@ -55,6 +55,7 @@
                 <th>Full Name</th>
                 <th>Username (Email)</th>
                 <th>Current Spot</th>
+                <th>Actions</th>
             </tr>
         </thead>
         <tbody>
@@ -63,6 +64,9 @@
                 <td>{{ user.full_name }}</td>
                 <td>{{ user.username }}</td>
                 <td>{{ user.current_spot or 'None' }}</td>
+                <td>
+                    <a href="{{ url_for('admin_user_reservation_history', user_id=user.id) }}" class="btn btn-info btn-sm">Reservation History</a>
+                </td>
             </tr>
             {% endfor %}
         </tbody>
