@@ -118,10 +118,13 @@ def user_reservation_history():
     user_id = session['user_id']
     reservations = Reservation.query.filter_by(user_id=user_id).order_by(Reservation.start_time.desc()).all()
     # Calculate duration in minutes for each reservation
+    total_cost = 0
     for res in reservations:
         duration = (res.end_time - res.start_time).total_seconds() / 60
         res.duration = round(duration, 2)
-    return render_template('user_reservation_history.html', reservations=reservations)
+        total_cost += res.parking_cost if res.parking_cost else 0
+    total_cost = round(total_cost, 2)
+    return render_template('user_reservation_history.html', reservations=reservations, total_cost=total_cost)
 
 # New route: Admin parking records
 @app.route('/admin/parking_records')
@@ -336,6 +339,11 @@ def release_spot():
 
     # Update reservation end_time to now
     current_reservation.end_time = datetime.now()
+
+    # Recalculate parking cost based on updated end_time
+    duration_hours = (current_reservation.end_time - current_reservation.start_time).total_seconds() / 3600
+    lot_price = ParkingLot.query.get(current_reservation.spot.lot_id).price
+    current_reservation.parking_cost = duration_hours * lot_price
 
     # Update spot status to available
     spot = ParkingSpot.query.get(current_reservation.spot_id)

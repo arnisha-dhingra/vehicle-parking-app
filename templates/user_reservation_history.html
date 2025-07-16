@@ -38,6 +38,11 @@
     {% else %}
     <p>No reservation history found.</p>
     {% endif %}
+    {% if total_cost is defined %}
+    <div class="mt-3">
+        <h5>Total Parking Cost: {{ total_cost }}</h5>
+    </div>
+    {% endif %}
 </div>
 </body>
 </html>

@@ -10,6 +10,7 @@
 <div class="container mt-5">
     <h1>User Dashboard</h1>
     <a href="{{ url_for('logout') }}" class="btn btn-danger mb-3">Logout</a>
+    <a href="{{ url_for('user_reservation_history') }}" class="btn btn-info mb-3 ms-2">Reservation History</a>
 
     {% if current_reservation %}
     <h3>Your Current Reservation</h3>
