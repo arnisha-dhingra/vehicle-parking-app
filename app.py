@@ -415,6 +415,142 @@ def logout():
     flash('You have been logged out.')
     return redirect(url_for('home'))
 
+from flask import jsonify, abort
+
+# API route: Get all parking lots
+@app.route('/api/lots', methods=['GET'])
+def api_get_lots():
+    lots = ParkingLot.query.all()
+    lots_data = []
+    for lot in lots:
+        total_spots = lot.maximum_number_of_spots
+        occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status='occupied').count()
+        available_spots = total_spots - occupied_spots
+        lots_data.append({
+            'id': lot.id,
+            'prime_location_name': lot.prime_location_name,
+            'price': lot.price,
+            'address': lot.address,
+            'pin_code': lot.pin_code,
+            'maximum_number_of_spots': lot.maximum_number_of_spots,
+            'available_spots': available_spots
+        })
+    return jsonify({'lots': lots_data})
+
+# API route: Get all spots for a given lot
+@app.route('/api/lots/<int:lot_id>/spots', methods=['GET'])
+def api_get_spots(lot_id):
+    lot = ParkingLot.query.get(lot_id)
+    if not lot:
+        return jsonify({'error': 'Parking lot not found'}), 404
+    spots = ParkingSpot.query.filter_by(lot_id=lot_id).all()
+    spots_data = []
+    for spot in spots:
+        spots_data.append({
+            'id': spot.id,
+            'spot_number': spot.spot_number,
+            'status': spot.status
+        })
+    return jsonify({'lot_id': lot_id, 'spots': spots_data})
+
+# API route: Get reservations for logged-in user or all if admin
+@app.route('/api/reservations', methods=['GET'])
+def api_get_reservations():
+    if 'user_logged_in' in session:
+        user_id = session['user_id']
+        reservations = Reservation.query.filter_by(user_id=user_id).all()
+    elif 'admin_logged_in' in session:
+        reservations = Reservation.query.all()
+    else:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    reservations_data = []
+    for res in reservations:
+        reservations_data.append({
+            'id': res.id,
+            'user_id': res.user_id,
+            'spot_id': res.spot_id,
+            'start_time': res.start_time.isoformat(),
+            'end_time': res.end_time.isoformat(),
+            'parking_cost': res.parking_cost
+        })
+    return jsonify({'reservations': reservations_data})
+
+# API route: Create a new reservation
+@app.route('/api/reservations', methods=['POST'])
+def api_create_reservation():
+    if 'user_logged_in' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    data = request.get_json()
+    if not data or 'lot_id' not in data:
+        return jsonify({'error': 'Missing lot_id in request body'}), 400
+
+    user_id = session['user_id']
+    lot_id = data['lot_id']
+
+    # Check if user already has an active reservation
+    from datetime import datetime, timedelta
+    active_reservation = Reservation.query.filter(
+        Reservation.user_id == user_id,
+        Reservation.end_time > datetime.now()
+    ).first()
+    if active_reservation:
+        return jsonify({'error': 'You already have an active reservation'}), 400
+
+    # Find first available spot in the selected lot
+    available_spot = ParkingSpot.query.filter_by(lot_id=lot_id, status='available').first()
+    if not available_spot:
+        return jsonify({'error': 'No available spots in the selected parking lot'}), 400
+
+    # Reserve the spot
+    available_spot.status = 'occupied'
+    start_time = datetime.now()
+    end_time = start_time + timedelta(hours=1)
+    parking_cost = (end_time - start_time).total_seconds() / 3600 * ParkingLot.query.get(lot_id).price
+
+    new_reservation = Reservation(
+        user_id=user_id,
+        spot_id=available_spot.id,
+        start_time=start_time,
+        end_time=end_time,
+        parking_cost=parking_cost
+    )
+    db.session.add(new_reservation)
+    db.session.commit()
+
+    return jsonify({'message': f'Spot {available_spot.spot_number} reserved successfully.', 'reservation_id': new_reservation.id})
+
+# API route: Cancel a reservation
+@app.route('/api/reservations/<int:reservation_id>/cancel', methods=['POST'])
+def api_cancel_reservation(reservation_id):
+    if 'user_logged_in' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    user_id = session['user_id']
+    reservation = Reservation.query.get(reservation_id)
+    if not reservation or reservation.user_id != user_id:
+        return jsonify({'error': 'Reservation not found or unauthorized'}), 404
+
+    from datetime import datetime
+    if reservation.end_time <= datetime.now():
+        return jsonify({'error': 'Reservation already ended'}), 400
+
+    # Update reservation end_time to now
+    reservation.end_time = datetime.now()
+
+    # Recalculate parking cost based on updated end_time
+    duration_hours = (reservation.end_time - reservation.start_time).total_seconds() / 3600
+    lot_price = ParkingLot.query.get(reservation.spot.lot_id).price
+    reservation.parking_cost = duration_hours * lot_price
+
+    # Update spot status to available
+    spot = ParkingSpot.query.get(reservation.spot_id)
+    spot.status = 'available'
+
+    db.session.commit()
+    return jsonify({'message': 'Reservation cancelled successfully.'})
+
 if __name__ == '__main__':
     app.run(debug=True)
     
