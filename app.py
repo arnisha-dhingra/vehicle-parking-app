@@ -1,38 +1,66 @@
-from flask import Flask, render_template, request, redirect, url_for, session, flash
+#import core modules from Flask(the main application class) to build the web application 
+#render_template: to render HTML templates, request: to access form data sent via POST or GET
+#redirect: to navigate the user to a different route,url_for: to dynamically generate URLs for routes
+#session: to store data across requests (e.g., user login info),flash: to display temporary messages to the user (e.g., login error)
+from flask import Flask, render_template, request, redirect, url_for, session, flash 
+
+#maps Python classes to database tables
 from flask_sqlalchemy import SQLAlchemy
-from models.models import db, User, Admin, ParkingLot, ParkingSpot, Reservation  # Ensure Admin is imported
+
+#These models represent the structure of your database (tables and their relationships)
+from models.models import db, User, Admin, ParkingLot, ParkingSpot, Reservation  
+
+# Import password hashing and verification functions for secure authentication
 from werkzeug.security import generate_password_hash, check_password_hash
 import os
 
+# Initialize the Flask web application
 app = Flask(__name__) 
-app.secret_key = 'your_strong_secret_key'  # Use a strong secret key
+# Set a secret key used for securely signing the session cookie
+#•	Session data (e.g., logged-in user ID) is stored in a cookie in the user’s browser.
+#  •	But this cookie is cryptographically signed using the secret_key so the user can’t modify it without detection.
+app.secret_key = 'vehicle_parking_app'  
 
-# Configure the SQLite database
+#Configure the database URI (location)
+# Configure the SQLite database-a file-based lightweight database stored in 'parking_app.db'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///parking_app.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+#show a warning every time the app starts: “SQLALCHEMY_TRACK_MODIFICATIONS”
+
+# Bind the Flask app to the SQLAlchemy database instance. allows us to use `db` for database operations within app
 db.init_app(app)
 
-# Create the database and tables
-with app.app_context():
-    db.create_all()
-    # Check if admin user exists, if not create one
+# Create the database and initialize admin user within the application context
+with app.app_context(): #creates and pushes an application context in Flask.Temporarily activate this app so I can access things like the database or configuration outside of an incoming web request
+    db.create_all()  
+
+    #default admin user 
     admin_username = 'admin'
-    admin_password = 'admin123'  # Default password, can be changed later
+    admin_password = 'admin123'  
+
+    #check if the admin user already exists
     existing_admin = Admin.query.filter_by(username=admin_username).first()
     if not existing_admin:
+        #hash the pwd
         hashed_password = generate_password_hash(admin_password, method='pbkdf2:sha256')
+        #Prevents storing plain-text passwords in the database — a critical security best practice.
+        #Prevents storing plain-text passwords in the database — a critical security best practice.
+        #create new admin user
         new_admin = Admin(username=admin_username, password=hashed_password)
         db.session.add(new_admin)
         db.session.commit()
 
+#home page
 @app.route('/')
 def home():
-    return render_template('home.html')  # Choose the appropriate implementation
+    return render_template('home.html')  
 
-# Admin login route
+# admin login (GET: show form, POST: process login) 
 @app.route('/admin/login', methods=['GET', 'POST'])
+#Without GET, get a 405 Method Not Allowed error when trying to open the login page.
 def admin_login():
     if request.method == 'POST':
+         # Get the entered credentials from the form
         username = request.form['username']
         password = request.form['password']
         admin = Admin.query.filter_by(username=username).first()
@@ -43,8 +71,15 @@ def admin_login():
             flash('Invalid credentials. Please try again.')
     return render_template('admin_login.html')
 
-# User registration route
-@app.route('/register', methods=['GET', 'POST'])
+'''
+do not need POST if the page is:
+	•	Just displaying information.
+	•	Read-only (e.g., homepage, dashboard, about us page).
+	•	Doesn’t involve any form or data submission.
+'''
+
+# User registration page
+@app.route('/register', methods=['GET', 'POST']) 
 def register():
     if request.method == 'POST':
         username = request.form['username']
@@ -58,50 +93,56 @@ def register():
         return redirect(url_for('login'))
     return render_template('register.html')
 
-# User login route
+# User login page
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
         username = request.form['username']
         password = request.form['password']
         user = User.query.filter_by(username=username).first()
-        if user and check_password_hash(user.password, password):
+        if user and check_password_hash(user.password, password):#correct username
             session['user_logged_in'] = True
             session['user_id'] = user.id
             return redirect(url_for('user_dashboard'))
-        else:
+        else:#incorrect username
             flash('Invalid credentials. Please try again.')
     return render_template('login.html')
 
-# Admin dashboard route
+# Admin dashboard page
 @app.route('/admin/dashboard')
 def admin_dashboard():
     if 'admin_logged_in' not in session:
+        #If not logged in as admin, redirects them to the admin login page.This prevents unauthorized access.
         return redirect(url_for('admin_login'))
-
+    #Gets the search query parameter from the URL
     search_query = request.args.get('search', '').strip()
 
-    # Query parking lots with optional search filter
+    # search query
     if search_query:
         # Filter parking lots by prime_location_name matching search
+        #ilike means case-insensitive search.
+        #Filters ParkingLot entries where the prime location name contains the search term.
         parking_lots = ParkingLot.query.filter(ParkingLot.prime_location_name.ilike(f'%{search_query}%')).all()
 
         # Also find lots that have spots matching spot_number or status matching search
+        #Finds all ParkingSpots where:Spot number matches the search term OR Status (e.g., “occupied”, “vacant”) matches.
         spots_matching = ParkingSpot.query.filter(
             (ParkingSpot.spot_number.ilike(f'%{search_query}%')) |
             (ParkingSpot.status.ilike(f'%{search_query}%'))
         ).all()
         lot_ids_from_spots = set(spot.lot_id for spot in spots_matching)
 
-        # Add lots from spots to parking_lots if not already included
+        # Add lots from spots to parking_lots if not already included(to avoid duplicates)
         for lot_id in lot_ids_from_spots:
             lot = ParkingLot.query.get(lot_id)
             if lot and lot not in parking_lots:
                 parking_lots.append(lot)
     else:
-        parking_lots = ParkingLot.query.all()
+        parking_lots = ParkingLot.query.all() #return all parking lots if nothing is searched
 
     # Calculate available spots for each lot
+    #how many available parking spots are left in each parking lot and prepares that information for use in the admin dashboard.
+
     lots_with_availability = []
     for lot in parking_lots:
         total_spots = lot.maximum_number_of_spots
@@ -113,18 +154,19 @@ def admin_dashboard():
     # Query users with optional search filter
     if search_query:
         users = User.query.filter(
-            (User.full_name.ilike(f'%{search_query}%')) |
-            (User.username.ilike(f'%{search_query}%'))
+            (User.full_name.ilike(f'%{search_query}%')) | #filtered users matching the search
+            (User.username.ilike(f'%{search_query}%'))  #all searches
         ).all()
     else:
         users = User.query.all()
 
+#which parking spot (if any) they are currently using
     users_with_spot = []
     for user in users:
         # Find current active reservation (end_time in future)
         current_reservation = Reservation.query.filter(
-            Reservation.user_id == user.id,
-            Reservation.end_time > db.func.now()
+            Reservation.user_id == user.id,  #match the reservation to this user.
+            Reservation.end_time > db.func.now() #only include future reservations (the spot is still reserved now).
         ).first()
         current_spot = None
         if current_reservation:
@@ -132,14 +174,20 @@ def admin_dashboard():
             if spot:
                 current_spot = f"{spot.spot_number} (Lot: {spot.lot.prime_location_name})"
         user.current_spot = current_spot
-        users_with_spot.append(user)
-
+        users_with_spot.append(user) 
+    #.first() gives just one, which is enough to:
+	#Show which spot the user is currently using.
+	#Avoid dealing with lists, loops, or conflicts in the dashboard.
     return render_template('admin_dashboard.html', parking_lots=lots_with_availability, users=users_with_spot, search_query=search_query)
+    #The dashboard template receives:
+	#parking_lots → each with available spot count.
+	#users → each annotated with their current reservation (if any).
+	#search_query → to keep the search bar pre-filled if it was used.
 
-# New route: User reservation history
+# User reservation history
 @app.route('/user/reservation_history')
 def user_reservation_history():
-    if 'user_logged_in' not in session:
+    if 'user_logged_in' not in session: #If not logged in, the user is redirected to the login page
         return redirect(url_for('login'))
     user_id = session['user_id']
     reservations = Reservation.query.filter_by(user_id=user_id).order_by(Reservation.start_time.desc()).all()
@@ -149,15 +197,21 @@ def user_reservation_history():
         duration = (res.end_time - res.start_time).total_seconds() / 60
         res.duration = round(duration, 2)
         total_cost += res.parking_cost if res.parking_cost else 0
-    total_cost = round(total_cost, 2)
+    total_cost = round(total_cost, 2) 
+    #table of reservations with duration, time, lot, cost, etc.
     return render_template('user_reservation_history.html', reservations=reservations, total_cost=total_cost)
 
-# New route: Admin view user reservation history
+# Admin view user reservation history
 @app.route('/admin/user/<int:user_id>/reservation_history')
 def admin_user_reservation_history(user_id):
     if 'admin_logged_in' not in session:
-        return redirect(url_for('admin_login'))
+        return redirect(url_for('admin_login')) #If an admin is not logged in, they are redirected to the login page.
+    
+    #Fetches all reservations made by the specified user.
+	#Ordered from latest to oldest by start_time.
+
     reservations = Reservation.query.filter_by(user_id=user_id).order_by(Reservation.start_time.desc()).all()
+   
     # Calculate duration in minutes for each reservation
     total_cost = 0
     for res in reservations:
@@ -167,22 +221,24 @@ def admin_user_reservation_history(user_id):
     total_cost = round(total_cost, 2)
     return render_template('user_reservation_history.html', reservations=reservations, total_cost=total_cost)
 
-# New route: Admin parking records
+# Admin parking records
 @app.route('/admin/parking_records')
 def admin_parking_records():
-    if 'admin_logged_in' not in session:
+    if 'admin_logged_in' not in session: #If admin isn’t logged in, they’re redirected to the admin login page.
         return redirect(url_for('admin_login'))
+    #Retrieves all reservation records from the Reservation table.Sorted in descending order (newest reservations first).
     records = Reservation.query.order_by(Reservation.start_time.desc()).all()
     # Calculate duration in minutes for each record
     for rec in records:
-        duration = (rec.end_time - rec.start_time).total_seconds() / 60
+        duration = (rec.end_time - rec.start_time).total_seconds() / 60 #Calculates the duration in minutes.
         rec.duration = round(duration, 2)
+
     return render_template('admin_parking_records.html', records=records)
 
 # Route to create a new parking lot
 @app.route('/admin/parking_lot/create', methods=['GET', 'POST'])
 def create_parking_lot():
-    if 'admin_logged_in' not in session:
+    if 'admin_logged_in' not in session: #Ensures only logged-in admins can access this route.
         return redirect(url_for('admin_login'))
 
     if request.method == 'POST':
@@ -192,7 +248,7 @@ def create_parking_lot():
         pin_code = request.form['pin_code']
         maximum_number_of_spots = int(request.form['maximum_number_of_spots'])
 
-        # Create new parking lot
+        #Collects parking lot details from the HTML form.
         new_lot = ParkingLot(
             prime_location_name=prime_location_name,
             price=price,
@@ -203,7 +259,8 @@ def create_parking_lot():
         db.session.add(new_lot)
         db.session.commit()
 
-        # Auto-create parking spots for the lot
+        #Auto-create parking spots for the lot
+        #Automatically creates spot records .Associates each spot with the newly created lot.
         for i in range(1, maximum_number_of_spots + 1):
             spot_number = f"S{i}"
             new_spot = ParkingSpot(
@@ -214,6 +271,7 @@ def create_parking_lot():
             db.session.add(new_spot)
         db.session.commit()
 
+    #Shows a flash message and redirects back to the admin dashboard.
         flash('Parking lot created successfully.')
         return redirect(url_for('admin_dashboard'))
 
@@ -222,11 +280,16 @@ def create_parking_lot():
 # Route to edit a parking lot
 @app.route('/admin/parking_lot/edit/<int:lot_id>', methods=['GET', 'POST'])
 def edit_parking_lot(lot_id):
-    if 'admin_logged_in' not in session:
+    if 'admin_logged_in' not in session: #Only admins can access this functionality.
         return redirect(url_for('admin_login'))
 
-    lot = ParkingLot.query.get_or_404(lot_id)
+    lot = ParkingLot.query.get(lot_id)
+    if not lot:
+        flash("Parking lot not found.")
+        return redirect(url_for('admin_dashboard'))
+    #Loads the parking lot from the database.If not found, returns dashboard.
 
+    #Updates the basic info
     if request.method == 'POST':
         lot.prime_location_name = request.form['prime_location_name']
         lot.price = float(request.form['price'])
@@ -234,8 +297,10 @@ def edit_parking_lot(lot_id):
         lot.pin_code = request.form['pin_code']
         new_max_spots = int(request.form['maximum_number_of_spots'])
 
-        # Adjust parking spots if max spots changed
+        # Handles spot count changes:
         current_spots_count = ParkingSpot.query.filter_by(lot_id=lot.id).count()
+
+        #If New Count > Current → Add Spots
         if new_max_spots > current_spots_count:
             # Add new spots
             for i in range(current_spots_count + 1, new_max_spots + 1):
@@ -246,6 +311,8 @@ def edit_parking_lot(lot_id):
                     status='available'
                 )
                 db.session.add(new_spot)
+        
+        # If New Count < Current → Try to Delete
         elif new_max_spots < current_spots_count:
             # Remove spots only if they are available
             spots_to_remove = ParkingSpot.query.filter_by(lot_id=lot.id).order_by(ParkingSpot.id.desc()).limit(current_spots_count - new_max_spots).all()
@@ -268,7 +335,10 @@ def delete_parking_lot(lot_id):
     if 'admin_logged_in' not in session:
         return redirect(url_for('admin_login'))
 
-    lot = ParkingLot.query.get_or_404(lot_id)
+    lot = ParkingLot.query.get(lot_id)
+    if not lot:
+        flash("Parking lot not found.")
+        return redirect(url_for('admin_dashboard'))
 
     # Check for active reservations in any spot within this lot
     from datetime import datetime
@@ -276,7 +346,7 @@ def delete_parking_lot(lot_id):
     active_reservations_exist = Reservation.query.join(ParkingSpot).filter(
         ParkingSpot.lot_id == lot.id,
         Reservation.end_time > now
-    ).first()
+    ).first() # stop early if even one active reservation is found 
     if active_reservations_exist:
         flash('Cannot delete parking lot because it has active reservations.')
         return redirect(url_for('admin_dashboard'))
@@ -298,11 +368,11 @@ def delete_parking_lot(lot_id):
 
     # Delete the lot
     db.session.delete(lot)
-    db.session.commit()
+    db.session.commit() #Commits all changes to the database.
     flash('Parking lot deleted successfully.')
     return redirect(url_for('admin_dashboard'))
 
-# User dashboard route
+# User dashboard 
 from datetime import datetime, timedelta
 
 @app.route('/user/dashboard')
@@ -310,7 +380,8 @@ def user_dashboard():
     if 'user_logged_in' not in session:
         return redirect(url_for('login'))
 
-    user_id = session['user_id']
+    user_id = session['user_id'] #logged-in user’s ID from the session.
+
     # Find current active reservation (end_time in future)
     current_reservation = Reservation.query.filter(
         Reservation.user_id == user_id,
@@ -319,6 +390,9 @@ def user_dashboard():
 
     if current_reservation:
         return render_template('user_dashboard.html', current_reservation=current_reservation, available_lots=[])
+    #current_reservation → shows their active booking details.
+    #available_lots = [] → no need to show parking options while a spot is reserved.
+
     else:
         # Show available parking lots with at least one available spot
         parking_lots = ParkingLot.query.all()
@@ -329,8 +403,8 @@ def user_dashboard():
             available_spots = total_spots - occupied_spots
             if available_spots > 0:
                 available_lots.append(lot)
+        #Calculates how many spots are not occupied.If the lot has any available spot(s), it is added to available_lots
         return render_template('user_dashboard.html', current_reservation=None, available_lots=available_lots)
-
 
 # Route to reserve a parking spot
 @app.route('/user/reserve_spot', methods=['POST'])
@@ -338,10 +412,11 @@ def reserve_spot():
     if 'user_logged_in' not in session:
         return redirect(url_for('login'))
 
-    user_id = session['user_id']
-    lot_id = int(request.form['parking_lot_id'])
+    user_id = session['user_id'] #Gets the user_id from the session.
+    lot_id = int(request.form['parking_lot_id']) #Gets the lot_id from the submitted form data.
 
     # Check if user already has an active reservation
+    #user already has a reservation whose end_time is in the future (i.e., still active), they can’t reserve another.
     active_reservation = Reservation.query.filter(
         Reservation.user_id == user_id,
         Reservation.end_time > datetime.now()
@@ -351,12 +426,14 @@ def reserve_spot():
         return redirect(url_for('user_dashboard'))
 
     # Find first available spot in the selected lot
+    #Queries for the first spot in the selected lot that is available.
     available_spot = ParkingSpot.query.filter_by(lot_id=lot_id, status='available').first()
     if not available_spot:
         flash('No available spots in the selected parking lot.')
         return redirect(url_for('user_dashboard'))
 
     # Reserve the spot
+
     available_spot.status = 'occupied'
     start_time = datetime.now()
     # For simplicity, set end_time to 1 hour later; can be adjusted
@@ -382,12 +459,14 @@ def release_spot():
     if 'user_logged_in' not in session:
         return redirect(url_for('login'))
 
+#Retrieves the user’s currently active reservation, where the end_time is still in the future.
     user_id = session['user_id']
     current_reservation = Reservation.query.filter(
         Reservation.user_id == user_id,
         Reservation.end_time > datetime.now()
     ).first()
 
+#If the user doesn’t have any active reservation, inform them and return to dashboard.
     if not current_reservation:
         flash('No active reservation found.')
         return redirect(url_for('user_dashboard'))
@@ -411,21 +490,23 @@ def release_spot():
 # Logout route
 @app.route('/logout')
 def logout():
-    session.clear()  # Clear the session
+    session.clear()  # Clear the session data
     flash('You have been logged out.')
     return redirect(url_for('home'))
 
 from flask import jsonify, abort
 
 # API route: Get all parking lots
+#jsonify: Returns JSON responses.
+#abort: Can be used to return specific HTTP errors
 @app.route('/api/lots', methods=['GET'])
 def api_get_lots():
     lots = ParkingLot.query.all()
     lots_data = []
     for lot in lots:
-        total_spots = lot.maximum_number_of_spots
-        occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status='occupied').count()
-        available_spots = total_spots - occupied_spots
+        total_spots = lot.maximum_number_of_spots    #Count total spots (lot.maximum_number_of_spots).
+        occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id, status='occupied').count() #Count how many are currently 'occupied'.
+        available_spots = total_spots - occupied_spots #Subtract to get number of available spots.
         lots_data.append({
             'id': lot.id,
             'prime_location_name': lot.prime_location_name,
@@ -437,6 +518,7 @@ def api_get_lots():
         })
     return jsonify({'lots': lots_data})
 
+
 # API route: Get all spots for a given lot
 @app.route('/api/lots/<int:lot_id>/spots', methods=['GET'])
 def api_get_spots(lot_id):
@@ -444,7 +526,7 @@ def api_get_spots(lot_id):
     if not lot:
         return jsonify({'error': 'Parking lot not found'}), 404
     spots = ParkingSpot.query.filter_by(lot_id=lot_id).all()
-    spots_data = []
+    spots_data = [] #Return list of spots with their status (e.g., 'available', 'occupied').
     for spot in spots:
         spots_data.append({
             'id': spot.id,
@@ -455,6 +537,9 @@ def api_get_spots(lot_id):
 
 # API route: Get reservations for logged-in user or all if admin
 @app.route('/api/reservations', methods=['GET'])
+#If 'user_logged_in' → return that user’s reservations.
+#if 'admin_logged_in' → return all reservations.
+#Else → unauthorized.
 def api_get_reservations():
     if 'user_logged_in' in session:
         user_id = session['user_id']
@@ -463,7 +548,7 @@ def api_get_reservations():
         reservations = Reservation.query.all()
     else:
         return jsonify({'error': 'Unauthorized'}), 401
-
+    
     reservations_data = []
     for res in reservations:
         reservations_data.append({
@@ -478,6 +563,10 @@ def api_get_reservations():
 
 # API route: Create a new reservation
 @app.route('/api/reservations', methods=['POST'])
+#Check if the user already has an active reservation.
+	#If yes → return error.
+#Search for an available spot in the selected lot.
+	#If none available → return error.
 def api_create_reservation():
     if 'user_logged_in' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
@@ -498,7 +587,7 @@ def api_create_reservation():
     if active_reservation:
         return jsonify({'error': 'You already have an active reservation'}), 400
 
-    # Find first available spot in the selected lot
+    # Find if available spot in the selected lot first
     available_spot = ParkingSpot.query.filter_by(lot_id=lot_id, status='available').first()
     if not available_spot:
         return jsonify({'error': 'No available spots in the selected parking lot'}), 400
@@ -523,6 +612,10 @@ def api_create_reservation():
 
 # API route: Cancel a reservation
 @app.route('/api/reservations/<int:reservation_id>/cancel', methods=['POST'])
+#Fetch reservation by ID.
+	#Must belong to the user.
+	#If not found or wrong user → error.
+#Check if already ended.If yes → error.
 def api_cancel_reservation(reservation_id):
     if 'user_logged_in' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
