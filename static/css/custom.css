@@ -1,0 +1,68 @@
+/* Custom CSS for Vehicle Parking App */
+
+body {
+    background-color: #D897E6;
+    font-family: Candara, Calibri, Segoe, "Segoe UI", Optima, Arial, sans-serif;
+    color: #000000;
+}
+
+body, p, label, input, button, a, h1, h2, h3, h4, h5, h6 {
+    color: black !important;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-weight: 600;
+    color: black;
+}
+
+/* --color-1: #EDE4CE;
+--color-2: #CEEDD5;
+--color-3: #CED7ED;
+--color-4: #EDCEE6; */
+.container {
+    background-color: #EDE4CE;
+    padding: 2rem;
+    border-radius: 0.5rem;
+    box-shadow: 0 0 15px rgba(0,0,0,0.1);
+}
+
+.btn-primary {
+    background-color: #EDCEE6;
+    border-color: #EDCEE6;
+}
+
+.btn-primary:hover {
+    background-color: #CED7ED;
+    border-color: #CED7ED;
+}
+
+.btn-danger {
+    background-color: #E87676;
+    border-color: #E87676;
+}
+
+.btn-danger:hover {
+    background-color: #CED7ED;
+    border-color: #CED7ED;
+}
+
+.table {
+    margin-top: 1rem;
+}
+
+.alert {
+    font-size: 0.9rem;
+}
+
+a {
+    color: #7A90DE;
+}
+
+a:hover {
+    color: #CED7ED;
+    text-decoration: none;
+}
+
+.register-heading {
+    color: black !important;
+}

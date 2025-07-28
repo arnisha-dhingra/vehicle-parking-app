@@ -82,15 +82,26 @@ do not need POST if the page is:
 @app.route('/register', methods=['GET', 'POST']) 
 def register():
     if request.method == 'POST':
-        username = request.form['username']
-        password = request.form['password']
-        full_name = request.form['full_name']
-        hashed_password = generate_password_hash(password, method='pbkdf2:sha256')
-        new_user = User(username=username, password=hashed_password, full_name=full_name)
-        db.session.add(new_user)
-        db.session.commit()
-        flash('Registration successful! You can now log in.')
-        return redirect(url_for('login'))
+        try:
+            username = request.form['username']
+            password = request.form['password']
+            full_name = request.form['full_name']
+
+            # Check if username already exists
+            existing_user = User.query.filter_by(username=username).first()
+            if existing_user:
+                flash('Username already exists. Please choose a different username.')
+                return redirect(url_for('register'))
+
+            hashed_password = generate_password_hash(password, method='pbkdf2:sha256')
+            new_user = User(username=username, password=hashed_password, full_name=full_name)
+            db.session.add(new_user)
+            db.session.commit()
+            flash('Registration successful! You can now log in.')
+            return redirect(url_for('login'))
+        except Exception as e:
+            flash(f'Error during registration: {str(e)}')
+            return redirect(url_for('register'))
     return render_template('register.html')
 
 # User login page
