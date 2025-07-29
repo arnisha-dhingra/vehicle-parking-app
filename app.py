@@ -68,7 +68,7 @@ def admin_login():
             session['admin_logged_in'] = True
             return redirect(url_for('admin_dashboard'))
         else:
-            flash('Invalid credentials. Please try again.')
+            flash('Invalid credentials. Please retry.')
     return render_template('admin_login.html')
 
 '''
@@ -90,14 +90,14 @@ def register():
             # Check if username already exists
             existing_user = User.query.filter_by(username=username).first()
             if existing_user:
-                flash('Username already exists. Please choose a different username.')
+                flash('Username already exists. Please try a different username.')
                 return redirect(url_for('register'))
 
             hashed_password = generate_password_hash(password, method='pbkdf2:sha256')
             new_user = User(username=username, password=hashed_password, full_name=full_name)
             db.session.add(new_user)
             db.session.commit()
-            flash('Registration successful! You can now log in.')
+            flash('Registration successful! You can now log in to reserve a parking.')
             return redirect(url_for('login'))
         except Exception as e:
             flash(f'Error during registration: {str(e)}')
@@ -116,7 +116,7 @@ def login():
             session['user_id'] = user.id
             return redirect(url_for('user_dashboard'))
         else:#incorrect username
-            flash('Invalid credentials. Please try again.')
+            flash('Invalid credentials. Please retry.')
     return render_template('login.html')
 
 # Admin dashboard page
@@ -283,7 +283,7 @@ def create_parking_lot():
         db.session.commit()
 
     #Shows a flash message and redirects back to the admin dashboard.
-        flash('Parking lot created successfully.')
+        flash('Parking lot created successfully. It is now active for reservations.')
         return redirect(url_for('admin_dashboard'))
 
     return render_template('parking_lot_form.html', lot=None)
@@ -296,7 +296,7 @@ def edit_parking_lot(lot_id):
 
     lot = ParkingLot.query.get(lot_id)
     if not lot:
-        flash("Parking lot not found.")
+        flash("Parking lot not found. Please try another lot.")
         return redirect(url_for('admin_dashboard'))
     #Loads the parking lot from the database.If not found, returns dashboard.
 
@@ -329,7 +329,7 @@ def edit_parking_lot(lot_id):
             spots_to_remove = ParkingSpot.query.filter_by(lot_id=lot.id).order_by(ParkingSpot.id.desc()).limit(current_spots_count - new_max_spots).all()
             for spot in spots_to_remove:
                 if spot.status != 'available':
-                    flash('Cannot reduce spots because some spots are occupied or reserved.')
+                    flash('Cannot edit the number of spots because some spots are occupied or reserved.')
                     return redirect(url_for('edit_parking_lot', lot_id=lot.id))
                 db.session.delete(spot)
 
@@ -348,7 +348,7 @@ def delete_parking_lot(lot_id):
 
     lot = ParkingLot.query.get(lot_id)
     if not lot:
-        flash("Parking lot not found.")
+        flash("Parking lot not found. :(. please search for another lot!")
         return redirect(url_for('admin_dashboard'))
 
     # Check for active reservations in any spot within this lot
@@ -365,7 +365,7 @@ def delete_parking_lot(lot_id):
     # Check if all spots are available (not occupied or reserved)
     occupied_spots = ParkingSpot.query.filter_by(lot_id=lot.id).filter(ParkingSpot.status != 'available').count()
     if occupied_spots > 0:
-        flash('Cannot delete parking lot because some spots are occupied or reserved.')
+        flash('Cannot delete parking lot because some spots are reserved:)')
         return redirect(url_for('admin_dashboard'))
 
     # Delete all spots and their reservations
@@ -619,7 +619,7 @@ def api_create_reservation():
     db.session.add(new_reservation)
     db.session.commit()
 
-    return jsonify({'message': f'Spot {available_spot.spot_number} reserved successfully.', 'reservation_id': new_reservation.id})
+    return jsonify({'message': f'Spot {available_spot.spot_number} reserved successfully. remember to release the spot when leaving:) ', 'reservation_id': new_reservation.id})
 
 # API route: Cancel a reservation
 @app.route('/api/reservations/<int:reservation_id>/cancel', methods=['POST'])
@@ -653,7 +653,7 @@ def api_cancel_reservation(reservation_id):
     spot.status = 'available'
 
     db.session.commit()
-    return jsonify({'message': 'Reservation cancelled successfully.'})
+    return jsonify({'message': 'Reservation cancelled successfully. Hope to see you soon again'})
 
 if __name__ == '__main__':
     app.run(debug=True)
